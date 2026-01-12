@@ -130,12 +130,34 @@ class TorqueDynamics(StateDynamicsWithContacts):
 
                 defects = slopes - dxdt_defects
 
+            # elif nlp.dynamics_type.ode_solver.defects_type == DefectType.TAU_EQUALS_INVERSE_DYNAMICS:
+            #     if nlp.model.fatigue is not None:
+            #         raise NotImplementedError("Fatigue is not implemented yet with inverse dynamics defects.")
+            #
+            #     defects[q_indices, 0] = slope_q - qdot
+            #
+            #     tau_id = DynamicsFunctions.inverse_dynamics(
+            #         nlp,
+            #         q=q,
+            #         qdot=qdot,
+            #         qddot=slope_qdot,
+            #         contact_types=nlp.model.contact_types,
+            #         external_forces=external_forces,
+            #     )
+            #     tau_defects = tau - tau_id
+            #     defects[qdot_indices, 0] = tau_defects
+
             elif nlp.dynamics_type.ode_solver.defects_type == DefectType.TAU_EQUALS_INVERSE_DYNAMICS:
-                if nlp.model.fatigue is not None:
-                    raise NotImplementedError("Fatigue is not implemented yet with inverse dynamics defects.")
 
-                defects[q_indices, 0] = slope_q - qdot
+                # On construit des "slopes" et des "dxdt_defects" comme pour QDDOT_EQUALS_FORWARD_DYNAMICS
+                dxdt_defects = nlp.cx(nlp.states.shape, 1)
+                slopes = nlp.cx(nlp.states.shape, 1)
 
+                # Pour q : on impose slope_q = qdot
+                dxdt_defects[q_indices, 0] = qdot
+                slopes[q_indices, 0] = slope_q
+
+                # Inverse dynamics pour obtenir le couple biomécanique "idéal"
                 tau_id = DynamicsFunctions.inverse_dynamics(
                     nlp,
                     q=q,
@@ -144,8 +166,24 @@ class TorqueDynamics(StateDynamicsWithContacts):
                     contact_types=nlp.model.contact_types,
                     external_forces=external_forces,
                 )
-                tau_defects = tau - tau_id
-                defects[qdot_indices, 0] = tau_defects
+
+                # Pour qdot : on impose tau = tau_id (avec fatigue gérée ci-dessous)
+                dxdt_defects[qdot_indices, 0] = tau_id
+                slopes[qdot_indices, 0] = tau
+
+                # Laisser Bioptim gérer la fatigue sur "tau" (même logique que pour QDDOT_EQUALS_FORWARD_DYNAMICS)
+                dxdt_defects, slopes = DynamicsFunctions.get_fatigue_defects(
+                    "tau",
+                    dxdt_defects,
+                    slopes,
+                    nlp,
+                    states,
+                    controls,
+                )
+
+                # Défauts finaux (q et qdot, avec fatigue incluse)
+                defects = slopes - dxdt_defects
+
             else:
                 raise NotImplementedError(
                     f"The defect type {nlp.dynamics_type.ode_solver.defects_type} is not implemented yet for torque driven dynamics."

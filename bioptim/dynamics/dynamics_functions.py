@@ -469,6 +469,13 @@ class DynamicsFunctions:
 
         tau = nlp.model.inverse_dynamics(with_contact=False)(q, qdot, qddot, external_forces, nlp.parameters.cx)
 
+        #NOTE: Cas particulier : fatigue sur tau
+        # Ici, tau (contrôle effectif) a déjà la même dimension que tau_raw.
+        # Le mapping des contrôles (défini pour les 4 composantes ±) n'est pas cohérent
+        # avec la sortie mécanique (2 DoF). On retourne donc le tau mécanique brut.
+        if nlp.model.fatigue is not None and "tau" in nlp.model.fatigue:
+            return tau
+
         return tau_var_mapping.map(tau)
 
     @staticmethod
